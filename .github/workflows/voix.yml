@@ -1,0 +1,70 @@
+name: Voix
+on:
+  push:
+    paths: ['listes/*.json']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: voix
+jobs:
+  liste:
+    runs-on: ubuntu-latest
+    outputs:
+      m: ${{ steps.a.outputs.m }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2}
+      - id: a
+        run: |
+          python3 - <<'P' >> "$GITHUB_OUTPUT"
+          import json,subprocess,glob,os
+          r=subprocess.run(['git','diff','--name-only','--diff-filter=AM','HEAD~1','HEAD','--','listes'],capture_output=True,text=True).stdout.split()
+          print('m='+json.dumps([{'f':f,'p':p} for f in r for p in range(16)]))
+          P
+  enregistre:
+    needs: liste
+    if: needs.liste.outputs.m != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 19
+      matrix:
+        x: ${{ fromJson(needs.liste.outputs.m) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            outils
+            listes
+      - run: |
+          pip install -q sherpa-onnx==2.0.4 numpy piper-tts==1.9.3
+          sudo apt-get -qq install -y ffmpeg > /dev/null
+          mkdir -p m && cd m
+          case "${{ matrix.x.f }}" in *listes/no*) A=vits-piper-no_NO-talesyntese-medium;; *) A=sherpa-onnx-supertonic-3-tts-int8-2026-05-11;; esac
+          curl -sSL --retry 5 "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$A.tar.bz2" | tar xj
+      - run: |
+          N=$(nproc); T=$((16*N)); L=$(basename "${{ matrix.x.f }}" | cut -c1-2)
+          for k in $(seq 0 $((N-1))); do python3 outils/enr.py "${{ matrix.x.f }}" $(( ${{ matrix.x.p }} + 16*k )) $T "s/$L" & done; wait
+          tar cf s.tar s; ls -la s.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s-${{ strategy.job-index }}
+          path: s.tar
+          retention-days: 3
+          compression-level: 0
+  range:
+    needs: enregistre
+    if: always() && needs.enregistre.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {path: d}
+      - run: |
+          for f in d/*/s.tar; do tar xf $f; done
+          cp -r s/. .; rm -rf s d
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for g in ?? ; do [ -d "$g" ] && git add "$g" && git commit -qm "Voix $g" || true; done
+          git push || (git pull --rebase -q && git push)
+          du -sh ??
