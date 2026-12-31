@@ -66,5 +66,5 @@ jobs:
           cp -r s/. .; rm -rf s d
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for g in ?? ; do [ -d "$g" ] && git add "$g" && git commit -qm "Voix $g" || true; done
-          git push || (git pull --rebase -q && git push)
+          for i in 1 2 3 4 5 6; do git push && break; sleep 5; git pull --rebase -q -X theirs; done; git fetch -q; [ -z "$(git log --oneline @{u}..HEAD)" ]
           du -sh ??
