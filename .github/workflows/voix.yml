@@ -19,7 +19,7 @@ jobs:
           python3 - <<'P' >> "$GITHUB_OUTPUT"
           import json,subprocess,glob,os
           r=subprocess.run(['git','diff','--name-only','--diff-filter=AM','HEAD~1','HEAD','--','listes'],capture_output=True,text=True).stdout.split()
-          print('m='+json.dumps([{'f':f,'p':p} for f in r for p in range(16)]))
+          print('m='+json.dumps([{'f':f,'p':p,'n':n} for f in r for n in [max(1,min(16,-(-len(json.load(open(f)))//400)))] for p in range(n)]))
           P
   enregistre:
     needs: liste
@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 19
+      max-parallel: 14
       matrix:
         x: ${{ fromJson(needs.liste.outputs.m) }}
     steps:
@@ -44,8 +44,8 @@ jobs:
           case "${{ matrix.x.f }}" in *listes/no*) A=vits-piper-no_NO-talesyntese-medium;; *) A=sherpa-onnx-supertonic-3-tts-int8-2026-05-11;; esac
           curl -sSL --retry 5 "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$A.tar.bz2" | tar xj
       - run: |
-          N=$(nproc); T=$((16*N)); L=$(basename "${{ matrix.x.f }}" | cut -c1-2)
-          for k in $(seq 0 $((N-1))); do python3 outils/enr.py "${{ matrix.x.f }}" $(( ${{ matrix.x.p }} + 16*k )) $T "s/$L" & done; wait
+          N=$(nproc); T=$((${{ matrix.x.n }}*N)); L=$(basename "${{ matrix.x.f }}" | cut -c1-2)
+          for k in $(seq 0 $((N-1))); do python3 outils/enr.py "${{ matrix.x.f }}" $(( ${{ matrix.x.p }} + ${{ matrix.x.n }}*k )) $T "s/$L" & done; wait
           tar cf s.tar s; ls -la s.tar
       - uses: actions/upload-artifact@v4
         with:
